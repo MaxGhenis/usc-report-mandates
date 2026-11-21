@@ -5,8 +5,8 @@ Counsel's USLM XML and looks at each block of text: chapeaus, content,
 continuations and note paragraphs. It flags a block when the block names a
 report, a recipient (Congress, a committee, the Speaker of the House or the
 President pro tempore) and a mandate ("shall submit", "shall transmit", "shall
-report", and similar). When blocks nest, it keeps only the innermost flagged
-one.
+report", and similar). When flagged blocks nest, it keeps only the innermost
+one, and it leaves out candidates that sit inside a kept flagged block.
 
 It reads two kinds of text separately:
 
@@ -192,11 +192,24 @@ def statutory_notes(section: ET.Element) -> tuple[list[tuple[ET.Element, str]], 
     return found, sunset
 
 
-def innermost_only(found: list[tuple[ET.Element, object]]) -> list:
+def innermost(found: list[tuple[ET.Element, object]]) -> list[tuple[ET.Element, object]]:
     """Keep only blocks that contain no other found block, so nested blocks count once."""
     ids = {id(block) for block, _ in found}
-    return [item for block, item in found
+    return [(block, item) for block, item in found
             if not any(id(d) in ids for d in block.iter() if d is not block)]
+
+
+def outside(maybe: list[tuple[ET.Element, object]], kept: list[tuple[ET.Element, object]]) -> list:
+    """Return the candidate items whose blocks don't sit inside a kept flagged block."""
+    inside = {id(d) for block, _ in kept for d in block.iter()}
+    return [item for block, item in maybe if id(block) not in inside]
+
+
+def keep(hits: list, candidates: list, found: list, maybe: list) -> None:
+    """Add one group's innermost hits, and its candidates outside them, to the running lists."""
+    kept = innermost(found)
+    hits.extend(item for _, item in kept)
+    candidates.extend(outside(innermost(maybe), kept))
 
 
 def scan(root: ET.Element) -> tuple[list[Hit], list[dict], dict]:
@@ -228,8 +241,7 @@ def scan(root: ET.Element) -> tuple[list[Hit], list[dict], dict]:
                 )))
             elif is_candidate(block_text):
                 maybe.append((block, {"citation": cite, "where": "text", "text": block_text}))
-        hits.extend(innermost_only(found))
-        candidates.extend(innermost_only(maybe))
+        keep(hits, candidates, found, maybe)
 
         for note, heading in notes:
             note_text = text_of(note, False)
@@ -245,8 +257,7 @@ def scan(root: ET.Element) -> tuple[list[Hit], list[dict], dict]:
                     )))
                 elif is_candidate(block_text):
                     maybe.append((block, {"citation": cite, "where": "note", "text": block_text}))
-            hits.extend(innermost_only(found))
-            candidates.extend(innermost_only(maybe))
+            keep(hits, candidates, found, maybe)
     return hits, candidates, counts
 
 

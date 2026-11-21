@@ -138,3 +138,36 @@ def test_plural_committees_count_as_recipients():
         "The Secretary shall submit to the Committees on Ways and Means and Energy and "
         "Commerce a report."
     )
+
+
+def note_section(paragraph: str) -> str:
+    return f"""<uscDoc {NS}><main><section identifier="/us/usc/t99/s10">
+      <content>Grants.</content>
+      <notes>
+        <note role="crossHeading" topic="statutoryNotes"><heading>Statutory Notes</heading></note>
+        <note topic="miscellaneous"><heading>Reports</heading><p>{paragraph}</p></note>
+      </notes>
+    </section></main></uscDoc>"""
+
+
+def test_candidate_inside_kept_hit_is_left_out():
+    xml = note_section(
+        "Pub. L. 1-1 provided that the Secretary shall submit the following: <quotedContent>"
+        "<section><content>each year, to the Committee on Finance, a report on the program."
+        "</content></section></quotedContent>"
+    )
+    hits, candidates, _ = scan(ET.fromstring(xml))
+    assert len(hits) == 1 and hits[0].text.startswith("Pub. L. 1-1")
+    assert candidates == []
+
+
+def test_candidate_beside_inner_hit_is_kept():
+    xml = note_section(
+        "Pub. L. 2-2 provided that: <quotedContent><section>"
+        "<content>The Secretary shall submit to Congress a report.</content>"
+        "<content>The report to Congress shall cover grants.</content>"
+        "</section></quotedContent>"
+    )
+    hits, candidates, _ = scan(ET.fromstring(xml))
+    assert [h.text for h in hits] == ["The Secretary shall submit to Congress a report."]
+    assert [c["text"] for c in candidates] == ["The report to Congress shall cover grants."]

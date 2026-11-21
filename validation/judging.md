@@ -1,6 +1,6 @@
 # How judges checked the title 42 sample
 
-`sample.py` drew 78 blocks with seed 20261120 and split them into six batches of 13. Each judge read one batch as plain text: for each block, its citation, whether it sits in codified text or a statutory note, its full text, and up to 20,000 characters of its subsection or note. Judges never saw the scanner's flags.
+`sample.py`, at commit 70dffbb, drew 78 blocks with seed 20261120 and split them into six batches of 13. Each judge read one batch as plain text: for each block, its citation, whether it sits in codified text or a statutory note, its full text, and up to 20,000 characters of its subsection or note. That commit kept each context's first 20,000 characters, so for one long note (42 U.S.C. 1437f, item30) the context left out the block itself. Judges never saw the scanner's flags.
 
 Each block went through three steps, each run by a separate Claude Opus 5.5 subagent:
 
@@ -8,7 +8,7 @@ Each block went through three steps, each run by a separate Claude Opus 5.5 suba
 2. A second judge answered the same questions without seeing the first judge's answers. Its instructions added the `text_form` question, and they settled three cases the first instructions left open: a statutory note that summarizes an old provision counts as a mandate; a deadline or trigger keyed to another block's report doesn't; a note saying Congress repealed a reporting provision doesn't.
 3. An adjudicator compared the two judges on the mandate, recurrence and publication answers. It copied the second judge's answers where they matched and reread the block to rule where they didn't. The judges differed on 2 of the 78 blocks.
 
-`score.py` joins the final answers to the sample and prints the counts in the README.
+`score.py` joins the final answers to the sample and prints the counts in the README. Given the current candidates file, it leaves out sampled candidates that the scanner no longer lists because they sit inside a flagged block.
 
 ## Questions
 
@@ -20,4 +20,4 @@ Each block went through three steps, each run by a separate Claude Opus 5.5 suba
 - `text_form` (second judge and adjudicator only): `statute` for statutory language, codified or quoted in a note, or `codifier_summary` for the Code's own past-tense description of a provision.
 - `reason`: one sentence quoting the deciding words.
 
-The instructions told judges to read strictly and literally and to use "unclear" sparingly. In the sample file, `judge_disputed` and `judge_dispute` record the adjudicator's rulings. Some reasons refer to "block_text" and "surrounding_text", the judges' names for the block and its context.
+The instructions told judges to read strictly and literally and to use "unclear" sparingly. In the sample file, `judge_disputed` and `judge_dispute` record the adjudicator's rulings.

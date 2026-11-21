@@ -6,8 +6,13 @@ Usage:
 Writes OUTDIR/sample.json (each item with the scanner's flags) and
 OUTDIR/blind{0..5}.json (the same items without flags, for judges). Each item
 carries the block's full text and up to 20,000 characters of the enclosing
-subsection or note. For unflagged candidates, which carry no scope, the context
-is the smallest subsection or note in the section that contains the block.
+subsection or note, centered on the block. For unflagged candidates, which carry
+no scope, the context is the smallest subsection or note in the section that
+contains the block.
+
+The title 42 sample in validation/ was drawn at commit 70dffbb, which kept each
+context's first 20,000 characters and still listed candidates that sit inside a
+flagged block. Check out that commit to reproduce it exactly.
 """
 
 from __future__ import annotations
@@ -39,6 +44,14 @@ def context_index(root: ET.Element) -> tuple[dict[str, str], dict[tuple[str, str
     return subsections, notes
 
 
+def window(context: str, text: str) -> str:
+    """Cut the context to CONTEXT_CHARS characters centered on the block."""
+    if len(context) <= CONTEXT_CHARS:
+        return context
+    start = max(0, min(context.find(text) - CONTEXT_CHARS // 2, len(context) - CONTEXT_CHARS))
+    return context[start:start + CONTEXT_CHARS]
+
+
 def candidate_context(c: dict, subsections: dict[str, str], notes: dict[tuple[str, str], str]) -> str:
     """Return the smallest subsection or note in the candidate's section that contains its text."""
     title, _, num = c["citation"].partition(" U.S.C. ")
@@ -67,14 +80,14 @@ def main() -> None:
         ctx = notes.get((h.section, h.scope), "") if h.where == "note" else subsections.get(h.scope, "")
         return {"kind": "flagged", "citation": h.citation, "where": h.where, "scope": h.scope,
                 "scanner_recurring": h.recurring, "scanner_publication_language": h.publication_language,
-                "scanner_sunset_note": h.sunset_note, "text": h.text, "context": ctx[:CONTEXT_CHARS]}
+                "scanner_sunset_note": h.sunset_note, "text": h.text, "context": window(ctx, h.text)}
 
     items = [hit_item(h) for h in rng.sample([h for h in hits if h.where == "text"], N_TEXT)]
     items += [hit_item(h) for h in rng.sample([h for h in hits if h.where == "note"], N_NOTE)]
     items += [{"kind": "candidate", "citation": c["citation"], "where": c["where"], "scope": "",
                "scanner_recurring": None, "scanner_publication_language": None,
                "scanner_sunset_note": None, "text": c["text"],
-               "context": candidate_context(c, subsections, notes)[:CONTEXT_CHARS]}
+               "context": window(candidate_context(c, subsections, notes), c["text"])}
               for c in rng.sample(candidates, N_CANDIDATES)]
     rng.shuffle(items)
     for i, item in enumerate(items):
