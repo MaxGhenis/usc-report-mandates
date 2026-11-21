@@ -1,11 +1,12 @@
 """Find provisions in a US Code title that require a report to Congress or its committees.
 
 The scanner reads one title of the US Code in the Office of the Law Revision
-Counsel's USLM XML and looks at each paragraph-level block of text: chapeaus,
-content, continuations and note paragraphs. It flags a block when the block
-names a report, a congressional recipient (Congress, a chamber, a committee or
-congressional leadership) and a mandate ("shall submit", "shall transmit",
-"shall report", and similar).
+Counsel's USLM XML and looks at each block of text: chapeaus, content,
+continuations and note paragraphs. It flags a block when the block names a
+report, a recipient (Congress, a committee, the Speaker of the House or the
+President pro tempore) and a mandate ("shall submit", "shall transmit", "shall
+report", and similar). When blocks nest, it keeps only the innermost flagged
+one.
 
 It reads two kinds of text separately:
 
@@ -57,7 +58,7 @@ NOISE = re.compile(
     r"Congressional Medal|Congress of the United States assembled"
 )
 RECIPIENT = re.compile(
-    r"\bCongress\b|\bCommittee on [A-Z]|\bcommittees? of (?:the )?Congress\b|"
+    r"\bCongress\b|\bCommittees? on [A-Z]|\bcommittees? of (?:the )?Congress\b|"
     r"\bcongressional (?:defense |intelligence |oversight )?committees?\b|"
     r"\bcommittees? of jurisdiction\b|\bSpeaker of the House\b|"
     r"\bPresident pro tempore\b|\bCommittees? on Appropriations\b|"
@@ -76,7 +77,8 @@ RECURRING = re.compile(
     r"\bevery (?:year|other year|(?:two|three|four|five|six|ten|2|3|4|5|6|10) years)\b|"
     r"\bbiennial(?:ly)?\b|\btriennial(?:ly)?\b|\bquarterly\b|\bsemi-?annual(?:ly)?\b|"
     r"\bmonthly\b|\bperiodic(?:ally)?\b|\bthereafter\b|\beach (?:quarter|month)\b|"
-    r"\bat least once (?:a|each|every) year\b"
+    r"\bat least once (?:a|each|every) year\b",
+    re.I,
 )
 PUBLICATION = re.compile(
     r"available to the public|publicly available|make (?:public|available)|"
@@ -190,6 +192,13 @@ def statutory_notes(section: ET.Element) -> tuple[list[tuple[ET.Element, str]], 
     return found, sunset
 
 
+def innermost_only(found: list[tuple[ET.Element, object]]) -> list:
+    """Keep only blocks that contain no other found block, so nested blocks count once."""
+    ids = {id(block) for block, _ in found}
+    return [item for block, item in found
+            if not any(id(d) in ids for d in block.iter() if d is not block)]
+
+
 def scan(root: ET.Element) -> tuple[list[Hit], list[dict], dict]:
     """Scan a parsed USLM title. Returns hits, recall candidates and section counts."""
     hits: list[Hit] = []
@@ -205,33 +214,39 @@ def scan(root: ET.Element) -> tuple[list[Hit], list[dict], dict]:
         notes, sunset = statutory_notes(sec)
         section_text = text_of(sec, True)
 
+        found, maybe = [], []
         for block, scope in blocks(sec, True):
             block_text = text_of(block, True)
             if is_mandate(block_text):
                 scope_text = text_of(scope, True) if scope is not None else section_text
                 scope_id = scope.get("identifier") if scope is not None else ident
-                hits.append(Hit(
+                found.append((block, Hit(
                     citation=cite, section=ident, where="text", scope=scope_id or ident,
                     recurring=bool(RECURRING.search(block_text)),
                     publication_language=bool(PUBLICATION.search(scope_text)),
                     sunset_note=sunset, text=block_text,
-                ))
+                )))
             elif is_candidate(block_text):
-                candidates.append({"citation": cite, "where": "text", "text": block_text})
+                maybe.append((block, {"citation": cite, "where": "text", "text": block_text}))
+        hits.extend(innermost_only(found))
+        candidates.extend(innermost_only(maybe))
 
         for note, heading in notes:
             note_text = text_of(note, False)
+            found, maybe = [], []
             for block, _ in blocks(note, False):
                 block_text = text_of(block, False)
                 if is_mandate(block_text):
-                    hits.append(Hit(
+                    found.append((block, Hit(
                         citation=cite, section=ident, where="note", scope="note: " + heading,
                         recurring=bool(RECURRING.search(block_text)),
                         publication_language=bool(PUBLICATION.search(note_text)),
-                        sunset_note=False, text=block_text,
-                    ))
+                        sunset_note=sunset, text=block_text,
+                    )))
                 elif is_candidate(block_text):
-                    candidates.append({"citation": cite, "where": "note", "text": block_text})
+                    maybe.append((block, {"citation": cite, "where": "note", "text": block_text}))
+            hits.extend(innermost_only(found))
+            candidates.extend(innermost_only(maybe))
     return hits, candidates, counts
 
 

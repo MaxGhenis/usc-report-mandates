@@ -87,7 +87,8 @@ def test_reads_statutory_notes_and_marks_sunset():
     assert notes[0].scope == "note: Report"
     summary = summarize(hits, {})
     assert summary["sections_with_a_recurring_flag"] == 2
-    assert summary["sections_with_a_recurring_flag_and_no_sunset_note"] == 2
+    assert summary["sections_with_a_recurring_flag_and_no_sunset_note"] == 1
+    assert notes[0].sunset_note
 
 
 def test_sunset_note_sets_flag_on_text_hits():
@@ -106,3 +107,34 @@ def test_noise_phrases_do_not_count_as_recipients():
 
 def test_citation_format():
     assert citation("/us/usc/t42/s1395b-6") == "42 U.S.C. 1395b-6"
+
+
+def test_nested_blocks_count_once():
+    xml = f"""<uscDoc {NS}><main><section identifier="/us/usc/t99/s8">
+      <content><p>The Secretary shall submit to Congress an annual report.</p></content>
+      <notes>
+        <note role="crossHeading" topic="statutoryNotes"><heading>Statutory Notes</heading></note>
+        <note topic="miscellaneous"><heading>Study</heading>
+          <p>Pub. L. 1-1 provided that: <quotedContent><section><content>The Comptroller
+          General shall submit to Congress a report on the study.</content></section></quotedContent></p>
+        </note>
+      </notes>
+    </section></main></uscDoc>"""
+    hits, _, _ = scan(ET.fromstring(xml))
+    assert [h.where for h in hits] == ["text", "note"]
+    assert hits[1].text.startswith("The Comptroller General")
+
+
+def test_recurrence_words_match_at_sentence_start():
+    xml = f"""<uscDoc {NS}><main><section identifier="/us/usc/t99/s9">
+      <content>Each fiscal year, the Secretary shall submit to Congress a report.</content>
+    </section></main></uscDoc>"""
+    hits, _, _ = scan(ET.fromstring(xml))
+    assert hits[0].recurring
+
+
+def test_plural_committees_count_as_recipients():
+    assert is_mandate(
+        "The Secretary shall submit to the Committees on Ways and Means and Energy and "
+        "Commerce a report."
+    )
